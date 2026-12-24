@@ -1,4 +1,5 @@
 
+
 import "./App.css";
 
 import { Navigate, Route, Routes } from "react-router-dom";
@@ -47,7 +48,25 @@ function App() {
         path="/student-dashboard"
         element={
           <ProtectedRoute allowedRole="student">
-            <StudentDashboard />
+            <StudentDashboard page="dashboard" />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/student/internships"
+        element={
+          <ProtectedRoute allowedRole="student">
+            <StudentDashboard page="internships" />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/student/jobs"
+        element={
+          <ProtectedRoute allowedRole="student">
+            <StudentDashboard page="jobs" />
           </ProtectedRoute>
         }
       />
@@ -76,4 +95,5 @@ function App() {
 }
 
 export default App;
+
 

@@ -1,6 +1,15 @@
 
 import { useEffect, useState } from "react";
-import { LogOut, Users, Briefcase, ShieldCheck } from "lucide-react";
+import {
+  LogOut,
+  Users,
+  Briefcase,
+  ShieldCheck,
+  CreditCard,
+  CheckCircle,
+  Clock,
+  IndianRupee,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
 
@@ -10,6 +19,8 @@ function AdminDashboard() {
   const [users, setUsers] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [applications, setApplications] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [totalRevenue, setTotalRevenue] = useState("0.00");
   const [expandedJobId, setExpandedJobId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -62,16 +73,29 @@ const viewApplicantResume = async (applicant) => {
 
   const loadDashboard = async () => {
     try {
-      const [usersResponse, jobsResponse, applicationsResponse] =
-       await Promise.all([
-        api.get("/auth/admin/users"),
-        api.get("/auth/admin/jobs"),
-        api.get("/auth/admin/applications"),
-      ]);
+      const [
+  usersResponse,
+  jobsResponse,
+  applicationsResponse,
+  paymentsResponse
+] = await Promise.all([
+  api.get("/auth/admin/users"),
+  api.get("/auth/admin/jobs"),
+  api.get("/auth/admin/applications"),
+  api.get("/auth/admin/payments"),
+]);
+
 
       setUsers(usersResponse.data.users || []);
       setJobs(jobsResponse.data.jobs || []);
       setApplications(applicationsResponse.data.applications || []);
+      console.log("ADMIN PAYMENT RESPONSE:", paymentsResponse.data);
+
+setPayments(paymentsResponse.data.payments || []);
+
+setTotalRevenue(
+  paymentsResponse.data.total_amount_received || "0.00"
+);
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -154,6 +178,13 @@ const deleteUser = async (user) => {
   }
 };
 
+const successfulPayments = payments.filter(
+  (payment) => payment.status === "paid"
+);
+
+const pendingPayments = payments.filter(
+  (payment) => payment.status === "pending"
+);
   const logout = () => {
     localStorage.removeItem("careerconnect_token");
     localStorage.removeItem("careerconnect_user");
@@ -212,6 +243,53 @@ const deleteUser = async (user) => {
             </div>
           </div>
         </section>
+        <section className="stats-grid">
+  <div className="stat-card">
+    <div className="stat-icon">
+      <CreditCard />
+    </div>
+    <div>
+      <h3>Total Payments</h3>
+      <p>{payments.length}</p>
+    </div>
+  </div>
+
+  <div className="stat-card">
+    <div className="stat-icon">
+      <CheckCircle />
+    </div>
+    <div>
+      <h3>Successful Payments</h3>
+      <p>{successfulPayments.length}</p>
+    </div>
+  </div>
+
+  <div className="stat-card">
+    <div className="stat-icon">
+      <Clock />
+    </div>
+    <div>
+      <h3>Pending Payments</h3>
+      <p>{pendingPayments.length}</p>
+    </div>
+  </div>
+
+  <div className="stat-card">
+    <div className="stat-icon">
+      <IndianRupee />
+    </div>
+    <div>
+      <h3>Total Revenue</h3>
+      <p>
+        ₹
+        {Number(totalRevenue).toLocaleString("en-IN", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}
+      </p>
+    </div>
+  </div>
+</section>
 
         {error && <div className="error-message">{error}</div>}
         {message && <div className="success-message">{message}</div>}
@@ -422,6 +500,90 @@ const deleteUser = async (user) => {
             )}
           </div>
         </section>
+        
+        {/* Payment Records */}
+        <section className="dashboard-section">
+          <h2>Payment Records</h2>
+          <p className="section-description">
+            View student payments and transaction details for all opportunities.
+          </p>
+
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Opportunity</th>
+                  <th>Recruiter</th>
+                  <th>Amount</th>
+                  <th>Payment Status</th>
+                  <th>Payment Date</th>
+                  <th>Transaction ID</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {payments.length === 0 ? (
+                  <tr>
+                    <td colSpan="7">No payment records found.</td>
+                  </tr>
+                ) : (
+                  payments.map((payment) => (
+                    <tr key={payment.payment_id}>
+                      <td>
+                        <strong>{payment.student_name}</strong>
+                        <br />
+                        <small>{payment.student_email}</small>
+                      </td>
+
+                      <td>
+                        {payment.job_title}
+                        <br />
+                        <small>{payment.job_type}</small>
+                      </td>
+
+                      <td>{payment.recruiter_name}</td>
+
+                      <td>
+                        ₹
+                        {Number(payment.amount || 0).toLocaleString(
+                          "en-IN",
+                          {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          }
+                        )}
+                      </td>
+
+                      <td>
+                        <span
+                          className={`status-badge ${
+                            payment.status === "paid"
+                              ? "open"
+                              : "pending"
+                          }`}
+                        >
+                          {payment.status}
+                        </span>
+                      </td>
+
+                      <td>
+                        {payment.paid_at
+                          ? new Date(payment.paid_at).toLocaleString()
+                          : "Not completed"}
+                      </td>
+
+                      <td>
+                        {payment.razorpay_payment_id || "Not available"}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
       </main>
     </div>
   );

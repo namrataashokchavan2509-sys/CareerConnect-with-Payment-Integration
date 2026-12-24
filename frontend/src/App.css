@@ -2380,3 +2380,183 @@ html {
     grid-column: auto;
   }
 }
+
+
+.student-navigation {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 5%;
+  background: #ffffff;
+  border-bottom: 1px solid #eee;
+  flex-wrap: wrap;
+}
+
+.student-navigation button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #555;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.student-navigation button:hover {
+  background: #f3efff;
+  color: #7046c8;
+}
+
+.student-navigation button.active {
+  background: #7046c8;
+  color: #ffffff;
+}
+
+@media (max-width: 600px) {
+  .student-navigation {
+    gap: 6px;
+    padding: 12px;
+  }
+
+  .student-navigation button {
+    padding: 9px 11px;
+    font-size: 12px;
+  }
+}
+
+
+.application-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(25, 20, 40, 0.6);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  z-index: 9999;
+}
+
+.application-modal {
+  width: 100%;
+  max-width: 550px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 18px;
+  padding: 28px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+}
+
+.application-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+  margin-bottom: 24px;
+}
+
+.application-modal-header h2 {
+  margin: 0 0 8px;
+}
+
+.application-modal-header p {
+  margin: 0;
+  color: #777;
+}
+
+.modal-close-button {
+  border: none;
+  background: #f3efff;
+  color: #7046c8;
+  border-radius: 8px;
+  padding: 8px;
+  cursor: pointer;
+}
+
+.application-modal form label {
+  display: block;
+  margin-bottom: 9px;
+  font-weight: 600;
+}
+
+.application-modal textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 13px;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  font: inherit;
+  outline: none;
+}
+
+.application-modal textarea:focus {
+  border-color: #7046c8;
+  box-shadow: 0 0 0 3px rgba(112, 70, 200, 0.12);
+}
+
+.application-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+@media (max-width: 600px) {
+  .application-modal {
+    padding: 20px;
+  }
+
+  .application-modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .application-modal-actions button {
+    width: 100%;
+  }
+}
+.application-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.payment-success {
+  color: #15803d;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.pay-now-button {
+  white-space: nowrap;
+}
+
+/* Recruiter payment information */
+
+.payment-status-text {
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.payment-status-text.paid {
+  color: #15803d;
+}
+
+.payment-status-text.pending {
+  color: #b45309;
+}
+
+.payment-status-text.not_initiated {
+  color: #64748b;
+}
+
+.payment-status-text.not_required {
+  color: #64748b;
+}

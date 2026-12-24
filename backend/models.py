@@ -58,6 +58,12 @@ class Job(db.Model):
     title = db.Column(db.String(150), nullable=False)
     description = db.Column(db.Text, nullable=False)
     job_type = db.Column(db.String(30), nullable=False)
+    # Internship programme fee, stored in INR
+    programme_fee = db.Column(
+      db.Numeric(10, 2),
+      nullable=False,
+      default=0
+    )
     location = db.Column(db.String(150))
     skills_required = db.Column(db.Text)
     deadline = db.Column(db.Date)
@@ -101,4 +107,46 @@ class Notification(db.Model):
 
     user_id = db.Column(
         db.Integer, db.ForeignKey("users.id"), nullable=False
+    )
+
+class Payment(db.Model):
+    __tablename__ = "payments"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    application_id = db.Column(
+        db.Integer,
+        db.ForeignKey("applications.id"),
+        nullable=False,
+        unique=True
+    )
+
+    amount = db.Column(db.Numeric(10, 2), nullable=False)
+
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default="pending"
+    )
+
+    payment_provider = db.Column(
+        db.String(30),
+        nullable=False,
+        default="razorpay"
+    )
+
+    razorpay_order_id = db.Column(db.String(100), unique=True)
+    razorpay_payment_id = db.Column(db.String(100), unique=True)
+    razorpay_signature = db.Column(db.String(255))
+
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
+
+    paid_at = db.Column(db.DateTime, nullable=True)
+
+    application = db.relationship(
+        "Application",
+        backref=db.backref("payment", uselist=False)
     )

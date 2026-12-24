@@ -29,7 +29,7 @@ const emptyProfile = {
   projects: ""
 };
 
-function StudentDashboard() {
+function StudentDashboard({ page = "dashboard" }) {
   const navigate = useNavigate();
 
   const [jobs, setJobs] = useState([]);
@@ -44,6 +44,7 @@ function StudentDashboard() {
   const [resumeOriginalName, setResumeOriginalName] = useState("");
   const [resumeUploading, setResumeUploading] = useState(false);
   const [profilePrompt, setProfilePrompt] = useState("");
+  const [processingPayment, setProcessingPayment] = useState(null);
 
   const [selectedJob, setSelectedJob] = useState(null);
   const [coverLetter, setCoverLetter] = useState("");
@@ -55,6 +56,23 @@ function StudentDashboard() {
   const user = JSON.parse(
     localStorage.getItem("careerconnect_user") || "{}"
   );
+
+  const internships = jobs.filter(
+  (job) =>
+    String(job.job_type).toLowerCase() === "internship"
+);
+
+const jobOpportunities = jobs.filter(
+  (job) =>
+    String(job.job_type).toLowerCase() !== "internship"
+);
+
+const displayedJobs =
+  page === "internships"
+    ? internships
+    : page === "jobs"
+      ? jobOpportunities
+      : [];
 
   const loadDashboard = async () => {
     try {
@@ -69,11 +87,33 @@ function StudentDashboard() {
         api.get("/auth/my-applications"),
         api.get("/auth/profile")
       ]);
-
+      console.log("JOBS:", jobsResponse.data);
+      console.log("APPLICATIONS:", applicationsResponse.data);
+      console.table(
+  applicationsResponse.data.applications.map((app) => ({
+    application_id: app.application_id,
+    job_title: app.job_title,
+    job_type: app.job_type,
+    programme_fee: app.programme_fee,
+    status: app.status,
+    payment_status: app.payment_status
+  }))
+);
+      console.log("PROFILE:", profileResponse.data);
       setJobs(jobsResponse.data.jobs || []);
-      setApplications(
-        applicationsResponse.data.applications || []
-      );
+      console.log(
+  "MY APPLICATIONS RESPONSE:",
+  applicationsResponse.data
+);
+
+console.log(
+  "JOBS RESPONSE:",
+  jobsResponse.data
+);
+
+setApplications(
+  applicationsResponse.data.applications || []
+);
 
       const savedProfile = profileResponse.data.user;
       setProfileSaved(
@@ -359,6 +399,101 @@ const submitApplication = async (event) => {
   }
 };
 
+  const handlePayment = async (application) => {
+  setError("");
+  setMessage("");
+
+  try {
+    setProcessingPayment(application.application_id);
+
+    // Create a payment order through Flask.
+    const response = await api.post(
+      "/auth/payments/create-order",
+      {
+        application_id: application.application_id
+      }
+    );
+
+    const order = response.data;
+
+    // Load Razorpay Checkout.
+    if (!window.Razorpay) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://checkout.razorpay.com/v1/checkout.js";
+        script.onload = resolve;
+        script.onerror = reject;
+        document.body.appendChild(script);
+      });
+    }
+
+    const options = {
+      key: order.key_id,
+      amount: order.amount,
+      currency: order.currency,
+      name: "CareerConnect",
+      description: `Internship Fee - ${order.job_title}`,
+      order_id: order.order_id,
+
+      handler: async function (paymentResponse) {
+        try {
+          const verification = await api.post(
+            "/auth/payments/verify",
+            {
+              application_id: application.application_id,
+              razorpay_order_id: paymentResponse.razorpay_order_id,
+              razorpay_payment_id: paymentResponse.razorpay_payment_id,
+              razorpay_signature: paymentResponse.razorpay_signature
+            }
+          );
+
+          setMessage(
+            verification.data.message ||
+            "Payment successful!"
+          );
+
+          await loadDashboard();
+
+        } catch (err) {
+          setError(
+            err.response?.data?.message ||
+            "Payment verification failed. Please contact support."
+          );
+        } finally {
+          setProcessingPayment(null);
+        }
+      },
+
+      modal: {
+        ondismiss: () => {
+          setProcessingPayment(null);
+        }
+      },
+
+      theme: {
+        color: "#7c3aed"
+      }
+    };
+
+    const checkout = new window.Razorpay(options);
+
+    checkout.on("payment.failed", function () {
+      setError("Payment was unsuccessful. You can try again.");
+      setProcessingPayment(null);
+    });
+
+    checkout.open();
+
+  } catch (err) {
+    setError(
+      err.response?.data?.message ||
+      "Unable to start payment."
+    );
+
+    setProcessingPayment(null);
+  }
+};
+
   const logout = () => {
     localStorage.removeItem("careerconnect_token");
     localStorage.removeItem("careerconnect_user");
@@ -402,6 +537,45 @@ const submitApplication = async (event) => {
   </div>
 </header>
 
+<nav className="student-navigation">
+  <button
+    type="button"
+    className={page === "dashboard" ? "active" : ""}
+    onClick={() => navigate("/student-dashboard")}
+  >
+    Dashboard
+  </button>
+
+  <button
+    type="button"
+    className={page === "internships" ? "active" : ""}
+    onClick={() => navigate("/student/internships")}
+  >
+    <GraduationCap size={17} />
+    Internships
+  </button>
+
+  <button
+    type="button"
+    className={page === "jobs" ? "active" : ""}
+    onClick={() => navigate("/student/jobs")}
+  >
+    <Briefcase size={17} />
+    Jobs
+  </button>
+
+  <button
+    type="button"
+    onClick={() => {
+      setProfilePrompt("");
+      setProfileOpen(true);
+    }}
+  >
+    <UserRound size={17} />
+    My Profile
+  </button>
+</nav>
+
       <main className="dashboard-content">
 
         <section className="welcome-section">
@@ -414,7 +588,7 @@ const submitApplication = async (event) => {
             </p>
           </div>
         </section>
-
+      {page === "dashboard" && (
         <section className="stats-grid">
           <div className="stat-card">
             <Briefcase />
@@ -432,6 +606,7 @@ const submitApplication = async (event) => {
             </div>
           </div>
         </section>
+      )}
 
         {error && (
           <div className="error-message">{error}</div>
@@ -644,146 +819,152 @@ const submitApplication = async (event) => {
 )}
 
 
-        {/* EXPLORE OPPORTUNITIES */}
+        {/* INTERNSHIP / JOB OPPORTUNITIES */}
 
-        <section className="dashboard-section">
-          <div className="section-heading">
-            <div>
-              <h2>Explore Opportunities</h2>
-              <p>
-                Find jobs and internships that match your interests.
+{(page === "internships" || page === "jobs") && (
+  <section className="dashboard-section">
+    <div className="section-heading">
+      <div>
+        <p className="eyebrow">
+          {page === "internships"
+            ? "CAREERCONNECT INTERNSHIPS"
+            : "CAREERCONNECT JOBS"}
+        </p>
+
+        <h2>
+          {page === "internships"
+            ? "Internship Opportunities"
+            : "Job Opportunities"}
+        </h2>
+
+        <p>
+          {page === "internships"
+            ? "Explore internships and gain practical experience."
+            : "Discover job opportunities that match your skills."}
+        </p>
+      </div>
+    </div>
+
+    <div className="job-grid">
+      {displayedJobs.length === 0 ? (
+        <p className="empty-state">
+          No {page === "internships" ? "internships" : "jobs"}
+          {" "}available right now.
+        </p>
+      ) : (
+        displayedJobs.map((job) => {
+          const alreadyApplied = applications.some(
+            (application) =>
+              String(application.job_id) === String(job.id)
+          );
+
+          return (
+            <article className="job-card" key={job.id}>
+              <span className="job-type">
+                {job.job_type}
+              </span>
+
+              <h3>{job.title}</h3>
+
+              <p className="company-name">
+                {job.company || job.company_name || "Company"}
               </p>
-            </div>
-          </div>
 
-          <div className="job-grid">
-            {jobs.length === 0 ? (
-              <p className="empty-state">
-                No open opportunities available right now.
+              <p className="job-description">
+                {job.description}
               </p>
-            ) : (
-              jobs.map((job) => {
-                const alreadyApplied = applications.some(
-                  (application) =>
-                    application.job_id === job.id
-                );
-
-                return (
-                  <article
-                    className="job-card"
-                    key={job.id}
-                  >
-                    <span className="job-type">
-                      {job.job_type}
-                    </span>
-
-                    <h3>{job.title}</h3>
-
-                    <p className="company-name">
-                      {job.company || job.company_name || "Company"}
-                    </p>
-
-                    <p className="job-description">
-                      {job.description}
-                    </p>
-
-                    <div className="job-location">
-                      <MapPin size={16} />
-                      {job.location || "Location not specified"}
-                    </div>
-
-                    <button
-                      className="primary-button"
-                      disabled={alreadyApplied}
-                      onClick={() => openApplicationForm(job)}
-                    >
-                      {alreadyApplied
-                        ? "Already Applied"
-                        : "Apply Now"}
-                    </button>
-                  </article>
-                );
-              })
-            )}
-          </div>
-        </section>
-
-        {/* APPLICATION FORM */}
-
-        {selectedJob && (
-          <section className="application-form-section">
-            <div className="application-form-heading">
-              <div>
-                <p className="eyebrow">NEW APPLICATION</p>
-                <h2>{selectedJob.title}</h2>
-                <p>
-                  Your saved student profile will accompany
-                  this application.
-                </p>
+              {page === "internships" && (
+  <div className="programme-fee">
+    <strong>Programme Fee:</strong>{" "}
+    {Number(job.programme_fee || 0) === 0
+      ? "Free"
+      : `₹${Number(job.programme_fee).toFixed(2)}`}
+  </div>
+)}
+              <div className="job-location">
+                <MapPin size={16} />
+                {job.location || "Location not specified"}
               </div>
 
               <button
                 type="button"
-                className="close-form-button"
-                onClick={() => setSelectedJob(null)}
-                aria-label="Close application form"
-              >
-                <X />
-              </button>
-            </div>
-
-            <div className="application-profile-summary">
-              <GraduationCap size={20} />
-              <div>
-                <strong>
-                  {profile.college || "College not added"}
-                </strong>
-                <p>
-                  {profile.branch || "Branch not added"} · CGPA:{" "}
-                  {profile.cgpa || "Not added"} · Graduation:{" "}
-                  {profile.graduation_year || "Not added"}
-                </p>
-              </div>
-            </div>
-
-            <form
-              className="application-form"
-              onSubmit={submitApplication}
-            >
-              <label htmlFor="cover-letter">
-                Cover Letter *
-              </label>
-
-              <textarea
-                id="cover-letter"
-                value={coverLetter}
-                onChange={(event) =>
-                  setCoverLetter(event.target.value)
-                }
-                placeholder="Introduce yourself, explain your interest in this opportunity, and describe how your skills and experience make you a suitable candidate..."
-                rows="8"
-                maxLength="5000"
-                required
-              />
-
-              <p className="character-count">
-                {coverLetter.length}/5000 characters
-              </p>
-
-              <button
-                type="submit"
                 className="primary-button"
-                disabled={submittingApplication}
+                disabled={alreadyApplied}
+                onClick={() => openApplicationForm(job)}
               >
-                <Send size={17} />
-                {submittingApplication
-                  ? "Submitting..."
-                  : "Submit Application"}
+                {alreadyApplied
+                  ? "Already Applied"
+                  : "Apply Now"}
               </button>
-            </form>
-          </section>
-        )}
+            </article>
+          );
+        })
+      )}
+    </div>
+  </section>
+)}
 
+        {/* APPLICATION FORM */}
+
+        
+{selectedJob && (page === "internships" || page === "jobs") && (
+  <div className="application-modal-overlay" onClick={() => setSelectedJob(null)}>
+    <div
+      className="application-modal"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="application-modal-header">
+        <div>
+          <h2>Apply for Opportunity</h2>
+          <p>{selectedJob.title}</p>
+        </div>
+
+        <button
+          type="button"
+          className="modal-close-button"
+          onClick={() => setSelectedJob(null)}
+        >
+          <X size={20} />
+        </button>
+      </div>
+
+      <form onSubmit={submitApplication}>
+        <label htmlFor="coverLetter">Cover Letter</label>
+
+        <textarea
+          id="coverLetter"
+          value={coverLetter}
+          onChange={(e) => setCoverLetter(e.target.value)}
+          placeholder="Explain why you are suitable for this opportunity..."
+          rows={7}
+          required
+        />
+
+        <div className="application-modal-actions">
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setSelectedJob(null)}
+          >
+            Cancel
+          </button>
+
+          <button
+            type="submit"
+            className="primary-button"
+            disabled={submittingApplication}
+          >
+            {submittingApplication ? "Submitting..." : "Submit Application"}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+)}
+
+        
+        {page === "dashboard" && (
+        <>
         {/* MY APPLICATIONS */}
 
         <section className="dashboard-section">
@@ -809,7 +990,14 @@ const submitApplication = async (event) => {
                 >
                   <div>
                     <h3>{application.job_title}</h3>
-
+                    {application.job_type === "internship" && (
+  <p className="application-fee">
+    <strong>Programme Fee:</strong>{" "}
+    {Number(application.programme_fee || 0) === 0
+      ? "Free"
+      : `₹${Number(application.programme_fee).toFixed(2)}`}
+  </p>
+)}
                     <p>
                       Applied on:{" "}
                       {application.applied_at
@@ -820,16 +1008,48 @@ const submitApplication = async (event) => {
                     </p>
                   </div>
 
-                  <span
-                    className={`status-badge ${application.status}`}
-                  >
-                    {application.status}
-                  </span>
+                  <div className="application-card-actions">
+
+  <span className={`status-badge ${application.status}`}>
+    {application.status}
+  </span>
+
+  {application.job_type === "internship" &&
+    application.status === "accepted" &&
+    Number(application.programme_fee || 0) > 0 && (
+
+      application.payment_status === "paid" ? (
+
+        <span className="payment-success">
+          Payment Successful
+        </span>
+
+      ) : (
+
+        <button
+          type="button"
+          className="primary-button pay-now-button"
+          disabled={
+            processingPayment === application.application_id
+          }
+          onClick={() => handlePayment(application)}
+        >
+          {processingPayment === application.application_id
+            ? "Processing..."
+            : "Pay Now"}
+        </button>
+
+      )
+  )}
+
+</div>
                 </div>
               ))
             )}
           </div>
         </section>
+        </>
+        )}
 
       </main>
     </div>

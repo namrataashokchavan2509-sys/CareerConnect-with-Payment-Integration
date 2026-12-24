@@ -103,6 +103,7 @@ function Register() {
             <option value="student">Student</option>
             <option value="recruiter">Recruiter</option>
           </select>
+          
 
           <button type="submit" disabled={loading}>
             {loading ? "Creating Account..." : "Register"}

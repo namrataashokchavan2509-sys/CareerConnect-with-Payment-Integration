@@ -1,4 +1,4 @@
-
+from sqlalchemy import inspect, text
 from flask import Flask, jsonify
 from flask_cors import CORS
 from flask_limiter import Limiter
@@ -12,7 +12,7 @@ load_dotenv()
 
 from config import Config
 from extensions import db, bcrypt, jwt
-from models import User, Company, Job, Application, Notification
+from models import User, Company, Job, Application, Notification, Payment
 from routes import auth_bp
 
 import os
@@ -80,6 +80,33 @@ if __name__ == "__main__":
     application = create_app()
 
     with application.app_context():
+
+        # Add programme_fee to existing jobs table if missing
+        inspector = inspect(db.engine)
+
+        job_columns = [
+            column["name"]
+            for column in inspector.get_columns("jobs")
+        ]
+
+        if "programme_fee" not in job_columns:
+            with db.engine.begin() as connection:
+                connection.execute(
+                    text("""
+                        ALTER TABLE jobs
+                        ADD COLUMN programme_fee
+                        NUMERIC(10, 2) NOT NULL DEFAULT 0
+                    """)
+                )
+
+            print("programme_fee column added successfully.")
+
+        else:
+            print("programme_fee column already exists.")
+
+        # Create any missing tables, including payments
         db.create_all()
+
+        print("Database initialization completed.")
 
     application.run(debug=False, port=5000)

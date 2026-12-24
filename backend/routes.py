@@ -1,4 +1,6 @@
-
+import razorpay
+from flask import current_app
+from datetime import datetime
 import os
 import re
 from uuid import uuid4
@@ -19,9 +21,17 @@ from flask_jwt_extended import (
     create_access_token
 )
 from sqlalchemy.exc import IntegrityError
+from decimal import Decimal, InvalidOperation
 
 from extensions import db, bcrypt
-from models import User, Job, Company, Application, Notification
+from models import (
+    User,
+    Job,
+    Company,
+    Application,
+    Notification,
+    Payment
+)
 
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -75,6 +85,35 @@ VALID_JOB_TYPES = [
     "contract"
 ]
 
+def parse_programme_fee(value):
+    try:
+        fee = Decimal(str(value))
+
+        if not fee.is_finite() or fee < 0:
+            return None
+
+        if fee > Decimal("99999999.99"):
+            return None
+
+        if fee != fee.quantize(Decimal("0.01")):
+            return None
+
+        return fee
+
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+def get_razorpay_client():
+    key_id = current_app.config.get("RAZORPAY_KEY_ID")
+    key_secret = current_app.config.get("RAZORPAY_KEY_SECRET")
+
+    print("Razorpay Key ID loaded:", bool(key_id))
+    print("Razorpay Secret loaded:", bool(key_secret))
+
+    if not key_id or not key_secret:
+        raise RuntimeError("Razorpay test credentials are not configured.")
+
+    return razorpay.Client(auth=(key_id, key_secret))
 
 # =========================
 # REGISTER
@@ -479,6 +518,22 @@ def create_job():
     location = data.get("location", "").strip()
     skills_required = data.get("skills_required", "").strip()
     deadline_value = data.get("deadline")
+    fee_value = data.get("programme_fee", 0)
+
+    if job_type == "internship":
+      programme_fee = parse_programme_fee(fee_value)
+
+      if programme_fee is None:
+        return jsonify({
+            "message": "Enter a valid non-negative internship fee."
+        }), 400
+    else:
+      programme_fee = Decimal("0.00")
+
+      if Decimal(str(fee_value)) != Decimal("0"):
+        return jsonify({
+            "message": "Only internships can have a programme fee."
+        }), 400
 
     if not title or not description or not job_type:
         return jsonify({
@@ -515,15 +570,16 @@ def create_job():
     recruiter_id = int(get_jwt_identity())
 
     new_job = Job(
-        title=title,
-        description=description,
-        job_type=job_type,
-        location=location or None,
-        skills_required=skills_required or None,
-        deadline=deadline,
-        recruiter_id=recruiter_id
+      title=title,
+      description=description,
+      job_type=job_type,
+      programme_fee=programme_fee,
+      location=location or None,
+      skills_required=skills_required or None,
+      deadline=deadline,
+      recruiter_id=recruiter_id
     )
-
+    
     db.session.add(new_job)
     db.session.commit()
 
@@ -533,6 +589,7 @@ def create_job():
             "id": new_job.id,
             "title": new_job.title,
             "job_type": new_job.job_type,
+            "programme_fee": new_job.programme_fee,
             "status": new_job.status,
             "recruiter_id": new_job.recruiter_id
         }
@@ -566,6 +623,7 @@ def browse_jobs():
             "title": job.title,
             "description": job.description,
             "job_type": job.job_type,
+            "programme_fee": str(job.programme_fee or 0),
             "location": job.location,
             "skills_required": job.skills_required,
             "deadline": (
@@ -574,6 +632,7 @@ def browse_jobs():
             ),
             "company": company.name if company else None,
             "recruiter_name": recruiter.name if recruiter else None,
+            "programme_fee": str(job.programme_fee or Decimal("0.00")),
             "created_at": job.created_at.isoformat()
         })
 
@@ -606,6 +665,7 @@ def my_jobs():
             "title": job.title,
             "description": job.description,
             "job_type": job.job_type,
+            "programme_fee": job.programme_fee,
             "location": job.location,
             "skills_required": job.skills_required,
             "deadline": (
@@ -681,6 +741,27 @@ def update_job(job_id):
 
         job.job_type = job_type
 
+    if "programme_fee" in data:
+
+      if job.job_type != "internship":
+        return jsonify({
+            "message": "Only internships can have a programme fee."
+        }), 400
+
+        programme_fee = parse_programme_fee(
+          data["programme_fee"]
+        )
+
+      if programme_fee is None:
+        return jsonify({
+            "message": "Enter a valid non-negative internship fee."
+        }), 400
+
+        job.programme_fee = programme_fee
+
+    if job.job_type != "internship":
+      job.programme_fee = Decimal("0.00")
+
     if "location" in data:
 
         if not isinstance(data["location"], str) or len(data["location"]) > 150:
@@ -722,7 +803,8 @@ def update_job(job_id):
     return jsonify({
         "message": "Job updated successfully",
         "job_id": job.id,
-        "title": job.title
+        "title": job.title,
+        "programme_fee": job.programme_fee
     }), 200
 
 
@@ -916,6 +998,15 @@ def my_applications():
 
         job = db.session.get(Job, application.job_id)
 
+        print(
+          "PAYMENT DEBUG:",
+          "Application ID:", application.id,
+          "Job ID:", job.id if job else None,
+          "Job Title:", job.title if job else None,
+          "Job Type:", job.job_type if job else None,
+          "Programme Fee:", job.programme_fee if job else None
+        )
+
         if not job:
             continue
 
@@ -930,6 +1021,12 @@ def my_applications():
             "job_id": job.id,
             "job_title": job.title,
             "job_type": job.job_type,
+            "programme_fee": str(job.programme_fee or Decimal("0.00")),
+            "payment_status": (
+                application.payment.status
+                if application.payment
+                else "unpaid"
+            ),
             "company": company.name if company else None,
             "recruiter_name": recruiter.name if recruiter else None,
             "status": application.status,
@@ -946,6 +1043,7 @@ def my_applications():
 # =========================
 # RECRUITER VIEW APPLICANTS
 # =========================
+
 
 @auth_bp.route("/jobs/<int:job_id>/applicants", methods=["GET"])
 @role_required("recruiter")
@@ -976,6 +1074,23 @@ def view_applicants(job_id):
         if not student:
             continue
 
+        # Retrieve payment associated with this application.
+        payment = Payment.query.filter_by(
+            application_id=application.id
+        ).first()
+
+        # Determine payment requirement and status.
+        if job.job_type.lower() != "internship" or Decimal(
+            str(job.programme_fee or "0.00")
+        ) <= 0:
+            payment_status = "not_required"
+        elif payment and payment.status == "paid":
+            payment_status = "paid"
+        elif payment:
+            payment_status = payment.status
+        else:
+            payment_status = "not_initiated"
+
         applicant_list.append({
             "application_id": application.id,
             "student_id": student.id,
@@ -1000,7 +1115,22 @@ def view_applicants(job_id):
 
             "cover_letter": application.cover_letter,
             "status": application.status,
-            "applied_at": application.applied_at.isoformat()
+            "applied_at": (
+                application.applied_at.isoformat()
+                if application.applied_at else None
+            ),
+
+            # Payment information
+            "payment_status": payment_status,
+            "payment_amount": (
+                str(payment.amount) if payment else
+                str(job.programme_fee)
+            ),
+            "payment_id": payment.id if payment else None,
+            "payment_date": (
+                payment.paid_at.isoformat()
+                if payment and payment.paid_at else None
+            )
         })
 
     return jsonify({
@@ -1009,6 +1139,7 @@ def view_applicants(job_id):
         "total_applicants": len(applicant_list),
         "applicants": applicant_list
     }), 200
+
 
 
 # =========================
@@ -1069,6 +1200,207 @@ def update_application_status(application_id):
 
 
 # =========================
+# RAZORPAY TEST PAYMENT
+# =========================
+
+def get_razorpay_client():
+    key_id = current_app.config.get("RAZORPAY_KEY_ID")
+    key_secret = current_app.config.get("RAZORPAY_KEY_SECRET")
+
+    if not key_id or not key_secret:
+        raise RuntimeError("Razorpay test credentials are not configured.")
+
+    return razorpay.Client(auth=(key_id, key_secret))
+
+
+# VERIFY PAYMENT
+@auth_bp.route("/payments/verify", methods=["POST"])
+@role_required("student")
+def verify_payment():
+
+    student_id = int(get_jwt_identity())
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"message": "Invalid request"}), 400
+
+    application_id = data.get("application_id")
+    order_id = data.get("razorpay_order_id")
+    payment_id = data.get("razorpay_payment_id")
+    signature = data.get("razorpay_signature")
+
+    if (
+        isinstance(application_id, bool)
+        or not isinstance(application_id, int)
+        or not all(isinstance(value, str) and value for value in [
+            order_id, payment_id, signature
+        ])
+    ):
+        return jsonify({"message": "Invalid payment details"}), 400
+
+    application = db.session.get(Application, application_id)
+
+    if not application or application.student_id != student_id:
+        return jsonify({"message": "Application not found"}), 404
+
+    job = db.session.get(Job, application.job_id)
+
+    if (
+        not job
+        or application.status != "accepted"
+        or job.job_type.lower() != "internship"
+    ):
+        return jsonify({"message": "Payment is not permitted"}), 400
+
+    payment = Payment.query.filter_by(
+        application_id=application.id
+    ).first()
+
+    if not payment or payment.razorpay_order_id != order_id:
+        return jsonify({"message": "Payment order not found"}), 404
+
+    if payment.status == "paid":
+        return jsonify({"message": "Payment already verified"}), 200
+
+    try:
+        client = get_razorpay_client()
+
+        client.utility.verify_payment_signature({
+            "razorpay_order_id": order_id,
+            "razorpay_payment_id": payment_id,
+            "razorpay_signature": signature
+        })
+
+        # Confirm the actual payment status with Razorpay.
+        payment_details = client.payment.fetch(payment_id)
+
+        expected_amount = int(payment.amount * 100)
+
+        if (
+            payment_details.get("status") != "captured"
+            or payment_details.get("order_id") != order_id
+            or payment_details.get("amount") != expected_amount
+            or payment_details.get("currency") != "INR"
+        ):
+            return jsonify({
+                "message": "Payment has not been confirmed."
+            }), 400
+
+        payment.status = "paid"
+        payment.razorpay_payment_id = payment_id
+        payment.razorpay_signature = signature
+        payment.paid_at = datetime.utcnow()
+
+        db.session.commit()
+
+        return jsonify({
+            "message": "Payment verified successfully",
+            "payment_status": "paid",
+            "application_id": application.id
+        }), 200
+
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Payment verification failed")
+
+        return jsonify({
+            "message": "Payment verification failed."
+        }), 400
+
+@auth_bp.route("/payments/create-order", methods=["POST"])
+@role_required("student")
+def create_payment_order():
+
+    student_id = int(get_jwt_identity())
+    data = request.get_json() or {}
+
+    try:
+        application_id = int(data.get("application_id"))
+    except (TypeError, ValueError):
+        return jsonify({"message": "Invalid application ID."}), 400
+
+    application = db.session.get(Application, application_id)
+
+    if not application or application.student_id != student_id:
+        return jsonify({"message": "Application not found."}), 404
+
+    job = db.session.get(Job, application.job_id)
+
+    if not job:
+        return jsonify({"message": "Opportunity not found."}), 404
+
+    if application.status != "accepted":
+        return jsonify({"message": "Application must be accepted first."}), 400
+
+    if str(job.job_type).lower() != "internship":
+        return jsonify({"message": "Payment is only applicable to internships."}), 400
+
+    fee = Decimal(str(job.programme_fee or "0.00"))
+
+    if fee <= 0:
+        return jsonify({"message": "This internship does not require payment."}), 400
+
+    payment = Payment.query.filter_by(
+        application_id=application.id
+    ).first()
+
+    if payment and payment.status == "paid":
+        return jsonify({"message": "Payment is already completed."}), 400
+
+    try:
+        client = get_razorpay_client()
+
+        if payment and payment.razorpay_order_id:
+            order_id = payment.razorpay_order_id
+
+        else:
+            amount_paise = int(fee * 100)
+
+            order = client.order.create({
+                "amount": amount_paise,
+                "currency": "INR",
+                "receipt": f"application_{application.id}",
+                "notes": {
+                    "application_id": str(application.id),
+                    "student_id": str(student_id)
+                }
+            })
+
+            order_id = order["id"]
+
+        if not payment:
+            payment = Payment(
+                application_id=application.id,
+                amount=fee,
+                status="pending"
+            )
+            db.session.add(payment)
+
+        payment.amount = fee
+        payment.razorpay_order_id = order_id
+
+        db.session.commit()
+
+        return jsonify({
+            "key_id": current_app.config["RAZORPAY_KEY_ID"],
+            "order_id": order_id,
+            "amount": int(fee * 100),
+            "currency": "INR",
+            "application_id": application.id,
+            "job_title": job.title
+        }), 200
+
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Payment order creation failed.")
+
+        return jsonify({
+            "message": "Unable to create payment order."
+        }), 500
+
+        
+# =========================
 # ADMIN MANAGEMENT ROUTES
 # =========================
 
@@ -1113,6 +1445,7 @@ def admin_get_jobs():
             "title": job.title,
             "description": job.description,
             "job_type": job.job_type,
+            "programme_fee": str(job.programme_fee or Decimal("0.00")),
             "location": job.location,
             "status": job.status,
             "recruiter_name": recruiter.name if recruiter else None,
@@ -1383,4 +1716,97 @@ def admin_delete_user(user_id):
 
     return jsonify({
         "message": "User account deleted successfully."
+    }), 200
+
+
+# =========================
+# ADMIN VIEW ALL PAYMENTS
+# =========================
+
+@auth_bp.route("/admin/payments", methods=["GET"])
+@role_required("admin")
+def admin_get_payments():
+
+    payments = Payment.query.order_by(
+        Payment.created_at.desc()
+    ).all()
+
+    payment_list = []
+
+    for payment in payments:
+
+        application = db.session.get(
+            Application,
+            payment.application_id
+        )
+
+        if not application:
+            continue
+
+        student = db.session.get(
+            User,
+            application.student_id
+        )
+
+        job = db.session.get(
+            Job,
+            application.job_id
+        )
+
+        if not student or not job:
+            continue
+
+        recruiter = db.session.get(
+            User,
+            job.recruiter_id
+        )
+
+        payment_list.append({
+            # Payment details
+            "payment_id": payment.id,
+            "amount": str(payment.amount),
+            "status": payment.status,
+            "payment_provider": payment.payment_provider,
+            "razorpay_order_id": payment.razorpay_order_id,
+            "razorpay_payment_id": payment.razorpay_payment_id,
+
+            "created_at": (
+                payment.created_at.isoformat()
+                if payment.created_at else None
+            ),
+
+            "paid_at": (
+                payment.paid_at.isoformat()
+                if payment.paid_at else None
+            ),
+
+            # Application details
+            "application_id": application.id,
+            "application_status": application.status,
+
+            # Student details
+            "student_id": student.id,
+            "student_name": student.name,
+            "student_email": student.email,
+
+            # Internship details
+            "job_id": job.id,
+            "job_title": job.title,
+            "job_type": job.job_type,
+
+            # Recruiter details
+            "recruiter_name": (
+                recruiter.name if recruiter else "Unknown"
+            )
+        })
+
+    return jsonify({
+        "total_payments": len(payment_list),
+        "total_amount_received": str(
+            sum(
+                (p.amount for p in payments if p.status == "paid"),
+                Decimal("0.00")
+            )
+        ),
+        "payments": payment_list
     }), 200

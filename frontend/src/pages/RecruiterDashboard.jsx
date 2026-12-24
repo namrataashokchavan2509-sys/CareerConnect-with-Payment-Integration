@@ -29,13 +29,14 @@ function RecruiterDashboard() {
   const [showOpportunityForm, setShowOpportunityForm] = useState(false);
 
   const [formData, setFormData] = useState({
-    title: "",
-    description: "",
-    job_type: "internship",
-    location: "",
-    skills_required: "",
-    deadline: "",
-  });
+  title: "",
+  description: "",
+  job_type: "internship",
+  programme_fee: "0",
+  location: "",
+  skills_required: "",
+  deadline: "",
+});
 
   const user = JSON.parse(
     localStorage.getItem("careerconnect_user") || "{}"
@@ -101,12 +102,14 @@ function RecruiterDashboard() {
     loadJobs();
   }, []);
 
-  const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
-  };
+ const handleChange = (e) => {
+  const { name, value } = e.target;
+
+  setFormData((previous) => ({
+    ...previous,
+    [name]: value,
+  }));
+};
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -376,6 +379,25 @@ function RecruiterDashboard() {
         <option value="part-time">Part-time</option>
         <option value="contract">Contract</option>
       </select>
+      {formData.job_type === "internship" && (
+  <>
+    <label>Programme Fee (₹)</label>
+    <input
+      type="number"
+      name="programme_fee"
+      value={formData.programme_fee}
+      onChange={handleChange}
+      min="0"
+      max="99999999.99"
+      step="0.01"
+      placeholder="Enter internship programme fee"
+      required
+    />
+    <small>
+      This fee will be displayed to students before they apply.
+    </small>
+  </>
+)}
 
       <label>Location</label>
       <input
@@ -428,6 +450,12 @@ function RecruiterDashboard() {
 
                   <h3>{job.title}</h3>
                   <p>{job.description}</p>
+                  {job.job_type === "internship" && (
+  <p>
+    <strong>Programme Fee:</strong>{" "}
+    ₹{Number(job.programme_fee || 0).toFixed(2)}
+  </p>
+)}
                   <p className="job-location">{job.location}</p>
 
                   <span className={`status-badge ${job.status}`}>
@@ -495,7 +523,45 @@ function RecruiterDashboard() {
     <CalendarDays size={15} />
     {new Date(applicant.applied_at).toLocaleString()}
   </p>
+    {/* Payment Information */}
+  <div className="applicant-profile-details">
+    <h5>Payment Information</h5>
 
+    <div className="applicant-detail-grid">
+      <div>
+        <span>Payment Status</span>
+        <strong
+          className={`payment-status-text ${applicant.payment_status}`}
+        >
+          {applicant.payment_status === "paid"
+            ? "Paid"
+            : applicant.payment_status === "pending"
+            ? "Pending"
+            : applicant.payment_status === "not_initiated"
+            ? "Not Initiated"
+            : applicant.payment_status === "not_required"
+            ? "Not Required"
+            : applicant.payment_status || "Unknown"}
+        </strong>
+      </div>
+
+      <div>
+        <span>Programme Fee</span>
+        <strong>
+          ₹{Number(applicant.payment_amount || 0).toFixed(2)}
+        </strong>
+      </div>
+
+      <div>
+        <span>Payment Date</span>
+        <strong>
+          {applicant.payment_date
+            ? new Date(applicant.payment_date).toLocaleString()
+            : "Not Paid"}
+        </strong>
+      </div>
+    </div>
+  </div>
   {/* Academic Profile */}
   <div className="applicant-profile-details">
     <h5>Academic Profile</h5>
